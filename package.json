@@ -1,0 +1,64 @@
+{
+  "name": "voicemod-soundboard-overlay",
+  "version": "1.0.0",
+  "author": "ProshkinTimofey",
+  "license": "MIT",
+  "description": "Custom Soundboard Overlay for Voicemod (Fortnite-style popup & Pinned HUD)",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "build:win": "electron-builder --win"
+  },
+  "build": {
+    "appId": "com.voicemod.soundboard.overlay",
+    "productName": "Voicemod Soundboard Overlay",
+    "directories": {
+      "buildResources": "build",
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "voicemod-client.js",
+      "index.html",
+      "styles.css",
+      "renderer.js",
+      "package.json",
+      "build/icon.png",
+      "node_modules/**/*"
+    ],
+    "win": {
+      "icon": "build/icon.ico",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        },
+        {
+          "target": "portable",
+          "arch": ["x64"]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Voicemod Overlay",
+      "artifactName": "Voicemod-Overlay-Setup-${version}.${ext}"
+    },
+    "portable": {
+      "artifactName": "Voicemod-Overlay-${version}-Portable.${ext}"
+    }
+  },
+  "dependencies": {
+    "@formkit/auto-animate": "^0.11.0",
+    "sortablejs": "^1.15.7",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "electron": "^35.0.0",
+    "electron-builder": "^26.18.0"
+  }
+}
