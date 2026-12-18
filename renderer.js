@@ -1,9 +1,7 @@
-import autoAnimate from './node_modules/@formkit/auto-animate/index.mjs';
-
 const DEMO_SOUNDBOARDS = [
   {
     id: 'demo-first',
-    name: 'My first soundpad',
+    name: 'My first soundboard',
     isCustom: true,
     sounds: [
       { id: 'd1', fileName: 'demo_bruh', name: 'Bruh', emoji: '💀' },
@@ -15,30 +13,29 @@ const DEMO_SOUNDBOARDS = [
       { id: 'd7', fileName: 'demo_gg', name: 'GG WP', emoji: '🎮' },
       { id: 'd8', fileName: 'demo_laugh', name: 'Meme Laugh', emoji: '😂' }
     ]
-  },
-  {
-    id: 'demo-memes',
-    name: 'Meme Pack',
-    isCustom: true,
-    sounds: [
-      { id: 'm1', fileName: 'demo_bonk', name: 'Bonk', emoji: '🔨' },
-      { id: 'm2', fileName: 'demo_wow', name: 'Anime Wow', emoji: '✨' },
-      { id: 'm3', fileName: 'demo_error', name: 'Windows XP Error', emoji: '❌' },
-      { id: 'm4', fileName: 'demo_cricket', name: 'Crickets', emoji: '🦗' }
-    ]
   }
+];
+
+const DEMO_VOICES = [
+  { id: 'nofx', name: 'Clean', imageURL: '', favorited: false },
+  { id: 'demo_magic', name: 'Magic Chords', imageURL: '', favorited: true },
+  { id: 'demo_deep', name: 'Deep', imageURL: '', favorited: true },
+  { id: 'demo_robot', name: 'Robot', imageURL: '', favorited: false },
+  { id: 'demo_cave', name: 'Cave', imageURL: '', favorited: false }
 ];
 
 const SVG_BOLT = `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>`;
 const SVG_PIN_MODE = `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>`;
-const SVG_STAR_SM = `<svg viewBox="0 0 24 24" width="11" height="11" fill="currentColor"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>`;
 
 let state = {
   config: {},
   connection: { state: 'demo', message: 'Демо-режим' },
   soundboards: [],
+  voices: [],
   bitmaps: {},
-  status: { voiceChanger: false, muteMic: false, hearMyself: false },
+  status: { voiceChanger: false, muteMic: false, hearMyself: false, currentVoice: 'nofx' },
+  activeTab: 'sounds', // 'sounds' | 'voices'
+  voiceFilter: 'all',  // 'all' | 'favorites' | 'pinned'
   search: '',
   recordingTarget: null,
   draftHotkey: 'Alt+X',
@@ -49,7 +46,11 @@ let state = {
 
 const els = {
   root: document.getElementById('overlay-root'),
+  tabSounds: document.getElementById('tab-sounds'),
+  tabVoices: document.getElementById('tab-voices'),
+  boardSelectorWrap: document.getElementById('board-selector-wrap'),
   boardSelect: document.getElementById('board-select'),
+  voiceFilters: document.getElementById('voice-filters'),
   searchInput: document.getElementById('search-input'),
   searchClear: document.getElementById('search-clear'),
   modeToggle: document.getElementById('mode-toggle'),
@@ -60,10 +61,17 @@ const els = {
   btnHide: document.getElementById('btn-hide'),
   demoBanner: document.getElementById('demo-banner'),
   btnOpenConnect: document.getElementById('btn-open-connect'),
+  pinnedVoicesBar: document.getElementById('pinned-voices-bar'),
   soundGrid: document.getElementById('sound-grid'),
+  voiceGrid: document.getElementById('voice-grid'),
   emptyState: document.getElementById('empty-state'),
+  emptyTitle: document.getElementById('empty-title'),
+  emptySub: document.getElementById('empty-sub'),
   connDot: document.getElementById('conn-dot'),
   connText: document.getElementById('conn-text'),
+  activeVoicePill: document.getElementById('active-voice-pill'),
+  activeVoiceImg: document.getElementById('active-voice-img'),
+  activeVoiceName: document.getElementById('active-voice-name'),
   btnStopAll: document.getElementById('btn-stop-all'),
   btnVc: document.getElementById('btn-vc'),
   btnMute: document.getElementById('btn-mute'),
@@ -84,36 +92,40 @@ const els = {
   inputOpacity: document.getElementById('input-opacity'),
   valOpacity: document.getElementById('val-opacity'),
   inputAutoclose: document.getElementById('input-autoclose'),
+  inputLaunchWithVm: document.getElementById('input-launch-with-vm'),
+  inputCloseWithVm: document.getElementById('input-close-with-vm'),
   toast: document.getElementById('toast')
 };
 
-// AutoAnimate controller for buttery spring transitions on filter & pin
-const animController = autoAnimate(els.soundGrid, {
-  duration: 190,
-  easing: 'cubic-bezier(0.22, 1, 0.36, 1)'
-});
-
 let sortableInstance = null;
 let toastTimer = null;
+const voiceNodeCache = new Map(); // Cache DOM tiles for 260 voices for <1ms filtering
 
 function showToast(msg) {
   els.toast.textContent = msg;
   els.toast.classList.remove('hidden');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => els.toast.classList.add('hidden'), 1700);
+  toastTimer = setTimeout(() => els.toast.classList.add('hidden'), 1600);
 }
 
 function isDemoMode() {
   return !state.config.apiKey || state.connection.state === 'demo';
 }
 
-function getPinnedSet() {
+function getPinnedSoundSet() {
   return new Set(Array.isArray(state.config.pinnedSounds) ? state.config.pinnedSounds : []);
 }
 
+function getPinnedVoiceSet() {
+  return new Set(Array.isArray(state.config.pinnedVoices) ? state.config.pinnedVoices : []);
+}
+
 function getActiveBoards() {
-  if (isDemoMode()) return DEMO_SOUNDBOARDS;
-  return state.soundboards;
+  return isDemoMode() ? DEMO_SOUNDBOARDS : state.soundboards;
+}
+
+function getActiveVoices() {
+  return isDemoMode() ? DEMO_VOICES : state.voices;
 }
 
 function getCurrentBoard() {
@@ -127,7 +139,7 @@ function getOrderedSounds(board) {
   if (!board) return [];
   const customMap = state.config.customOrder || {};
   const savedIds = Array.isArray(customMap[board.id]) ? customMap[board.id] : [];
-  const pinned = getPinnedSet();
+  const pinned = getPinnedSoundSet();
 
   const orderIndex = new Map();
   savedIds.forEach((id, i) => orderIndex.set(id, i));
@@ -135,12 +147,9 @@ function getOrderedSounds(board) {
   return board.sounds.slice().sort((a, b) => {
     const aKey = a.fileName || a.id;
     const bKey = b.fileName || b.id;
-
-    // Pinned sounds stay on top; within pinned or unpinned respect custom drag order
     const aPin = pinned.has(aKey) ? 0 : 1;
     const bPin = pinned.has(bKey) ? 0 : 1;
     if (aPin !== bPin) return aPin - bPin;
-
     const aOrd = orderIndex.has(aKey) ? orderIndex.get(aKey) : 99999;
     const bOrd = orderIndex.has(bKey) ? orderIndex.get(bKey) : 99999;
     return aOrd - bOrd;
@@ -156,13 +165,31 @@ function getVisibleSounds() {
   return ordered.filter((s) => (s.name || '').toLowerCase().includes(q));
 }
 
+function getVisibleVoices() {
+  const all = getActiveVoices();
+  const pinned = getPinnedVoiceSet();
+  const q = state.search.trim().toLowerCase();
+
+  return all.filter((v) => {
+    if (state.voiceFilter === 'favorites' && !v.favorited) return false;
+    if (state.voiceFilter === 'pinned' && !pinned.has(v.id)) return false;
+    if (q && !(v.name || '').toLowerCase().includes(q)) return false;
+    return true;
+  });
+}
+
+function getInitials(name) {
+  const clean = (name || '?').trim();
+  const parts = clean.split(/\s+/);
+  if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+  return clean.slice(0, 2).toUpperCase();
+}
+
 function hashColor(str) {
   let h = 0;
-  for (let i = 0; i < str.length; i++) {
-    h = (h * 31 + str.charCodeAt(i)) | 0;
-  }
+  for (let i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) | 0;
   const hue = Math.abs(h) % 360;
-  return `linear-gradient(135deg, hsl(${hue}, 44%, 25%), hsl(${(hue + 28) % 360}, 40%, 15%))`;
+  return `hsl(${hue}, 32%, 22%)`;
 }
 
 function applyThemeAndStyle(theme, cardStyle) {
@@ -175,11 +202,10 @@ function applyThemeAndStyle(theme, cardStyle) {
 }
 
 function applyAppearance() {
-  const opacity = Number(state.config.opacity || 0.94);
+  const opacity = Number(state.config.opacity || 0.95);
   const cols = Number(state.config.columns || 4);
   document.documentElement.style.setProperty('--bg-alpha', opacity);
   document.documentElement.style.setProperty('--cols', cols);
-
   applyThemeAndStyle(state.config.theme || 'obsidian', state.config.cardStyle || 'cover');
 
   const isHud = state.config.mode === 'hud';
@@ -191,17 +217,58 @@ function applyAppearance() {
   els.demoBanner.classList.toggle('hidden', !isDemoMode());
 }
 
-function renderConnection() {
+function renderActiveVoiceFooter() {
   const c = state.connection || { state: 'demo', message: 'Демо-режим' };
   els.connDot.className = `conn-dot ${c.state}`;
-  els.connText.textContent = c.message;
-  els.demoBanner.classList.toggle('hidden', !isDemoMode());
+  els.connDot.title = c.message;
+
+  const currId = state.status.currentVoice || 'nofx';
+  const isClean = !currId || currId === 'nofx' || !state.status.voiceChanger;
+
+  if (c.state !== 'connected' && !isDemoMode()) {
+    els.activeVoicePill.classList.add('hidden');
+    els.connText.classList.remove('hidden');
+    els.connText.textContent = c.message;
+    return;
+  }
+
+  if (isClean) {
+    els.activeVoicePill.classList.add('hidden');
+    els.connText.classList.remove('hidden');
+    els.connText.textContent = 'Чистый голос';
+    return;
+  }
+
+  const voice = getActiveVoices().find((v) => v.id === currId);
+  els.connText.classList.add('hidden');
+  els.activeVoicePill.classList.remove('hidden');
+  els.activeVoiceName.textContent = voice ? voice.name : 'Активный голос';
+  if (voice && voice.imageURL) {
+    els.activeVoiceImg.src = voice.imageURL;
+    els.activeVoiceImg.classList.remove('hidden');
+  } else {
+    els.activeVoiceImg.classList.add('hidden');
+  }
 }
 
 function renderStatus() {
   els.btnVc.classList.toggle('active', Boolean(state.status.voiceChanger));
   els.btnMute.classList.toggle('active-danger', Boolean(state.status.muteMic));
   els.btnHear.classList.toggle('active', Boolean(state.status.hearMyself));
+  renderActiveVoiceFooter();
+  syncActiveVoiceStates();
+}
+
+function syncActiveVoiceStates() {
+  const currId = state.status.currentVoice || 'nofx';
+  // Update cached voice tiles
+  voiceNodeCache.forEach((node, id) => {
+    node.classList.toggle('is-active', id === currId);
+  });
+  // Update pinned voices bar
+  els.pinnedVoicesBar.querySelectorAll('.voice-chip-circle').forEach((chip) => {
+    chip.classList.toggle('is-active', chip.dataset.voiceId === currId);
+  });
 }
 
 function renderBoardSelect() {
@@ -226,11 +293,69 @@ function renderBoardSelect() {
   }
 }
 
-function getSoundInitials(name) {
-  const clean = (name || '?').trim();
-  const parts = clean.split(/\s+/);
-  if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
-  return clean.slice(0, 2).toUpperCase();
+// Pinned Voices Strip (Circles above square Soundboard)
+function renderPinnedVoicesBar() {
+  if (state.activeTab !== 'sounds') {
+    els.pinnedVoicesBar.classList.add('hidden');
+    return;
+  }
+
+  const pinnedIds = Array.isArray(state.config.pinnedVoices) ? state.config.pinnedVoices : [];
+  if (!pinnedIds.length) {
+    els.pinnedVoicesBar.classList.add('hidden');
+    return;
+  }
+
+  const allVoices = getActiveVoices();
+  const voiceMap = new Map(allVoices.map((v) => [v.id, v]));
+  const items = pinnedIds.map((id) => voiceMap.get(id)).filter(Boolean);
+
+  if (!items.length) {
+    els.pinnedVoicesBar.classList.add('hidden');
+    return;
+  }
+
+  const currId = state.status.currentVoice || 'nofx';
+  els.pinnedVoicesBar.innerHTML = '';
+  const frag = document.createDocumentFragment();
+
+  for (const v of items) {
+    const btn = document.createElement('button');
+    btn.className = v.id === currId ? 'voice-chip-circle is-active' : 'voice-chip-circle';
+    btn.dataset.voiceId = v.id;
+    btn.title = `${v.name} (Клик — включить/сбросить, ПКМ — открепить)`;
+
+    const av = document.createElement('div');
+    av.className = 'voice-chip-avatar';
+    av.style.background = hashColor(v.name);
+    if (v.imageURL) {
+      const img = document.createElement('img');
+      img.src = v.imageURL;
+      img.alt = v.name;
+      img.loading = 'lazy';
+      img.decoding = 'async';
+      av.appendChild(img);
+    } else {
+      av.textContent = getInitials(v.name);
+    }
+
+    const lbl = document.createElement('span');
+    lbl.className = 'voice-chip-label';
+    lbl.textContent = v.name;
+
+    btn.appendChild(av);
+    btn.appendChild(lbl);
+
+    btn.addEventListener('click', () => triggerVoice(v));
+    btn.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      togglePinVoice(v);
+    });
+    frag.appendChild(btn);
+  }
+
+  els.pinnedVoicesBar.appendChild(frag);
+  els.pinnedVoicesBar.classList.remove('hidden');
 }
 
 async function togglePinSound(sound) {
@@ -238,23 +363,50 @@ async function togglePinSound(sound) {
   const list = Array.isArray(state.config.pinnedSounds) ? [...state.config.pinnedSounds] : [];
   const idx = list.indexOf(key);
   let pinnedNow = false;
-  if (idx >= 0) {
-    list.splice(idx, 1);
-  } else {
+  if (idx >= 0) list.splice(idx, 1);
+  else {
     list.unshift(key);
     pinnedNow = true;
   }
   state.config.pinnedSounds = list;
-  renderGrid();
+  renderSoundsGrid();
   await window.overlayAPI.saveConfig({ pinnedSounds: list });
-  showToast(pinnedNow ? `Закреплено в начало: ${sound.name}` : `Откреплено: ${sound.name}`);
+  showToast(pinnedNow ? `Закреплено: ${sound.name}` : `Откреплено: ${sound.name}`);
 }
 
-function formatIndex(idx) {
-  return String(idx + 1);
+async function togglePinVoice(voice) {
+  const list = Array.isArray(state.config.pinnedVoices) ? [...state.config.pinnedVoices] : [];
+  const idx = list.indexOf(voice.id);
+  let pinnedNow = false;
+  if (idx >= 0) list.splice(idx, 1);
+  else {
+    list.push(voice.id);
+    pinnedNow = true;
+  }
+  state.config.pinnedVoices = list;
+
+  // Update cached node pin dot
+  const cached = voiceNodeCache.get(voice.id);
+  if (cached) {
+    let dot = cached.querySelector('.voice-pin-dot');
+    if (pinnedNow && !dot) {
+      dot = document.createElement('span');
+      dot.className = 'voice-pin-dot';
+      cached.appendChild(dot);
+    } else if (!pinnedNow && dot) {
+      dot.remove();
+    }
+  }
+
+  renderPinnedVoicesBar();
+  if (state.activeTab === 'voices' && state.voiceFilter === 'pinned') {
+    applyVoiceFilterAndBadges();
+  }
+  await window.overlayAPI.saveConfig({ pinnedVoices: list });
+  showToast(pinnedNow ? `Голос закреплён на главный экран: ${voice.name}` : `Голос откреплён: ${voice.name}`);
 }
 
-function updateKeyBadgesInDOM() {
+function updateSoundKeyBadgesInDOM() {
   const tiles = els.soundGrid.querySelectorAll('.sound-tile');
   tiles.forEach((tile, idx) => {
     let badge = tile.querySelector('.key-badge');
@@ -264,7 +416,7 @@ function updateKeyBadgesInDOM() {
         badge.className = 'key-badge';
         tile.prepend(badge);
       }
-      badge.textContent = formatIndex(idx);
+      badge.textContent = String(idx + 1);
     } else if (badge) {
       badge.remove();
     }
@@ -273,46 +425,42 @@ function updateKeyBadgesInDOM() {
 
 function initSortable() {
   if (sortableInstance) {
-    sortableInstance.option('disabled', Boolean(state.search.trim()));
+    sortableInstance.option('disabled', Boolean(state.search.trim()) || state.activeTab !== 'sounds');
     return;
   }
   if (typeof window.Sortable === 'undefined') return;
 
   sortableInstance = window.Sortable.create(els.soundGrid, {
-    animation: 180,
+    animation: 140,
     delay: 90,
     delayOnTouchOnly: false,
     ghostClass: 'tile-ghost',
     chosenClass: 'tile-chosen',
-    onStart: () => {
-      if (animController && animController.disable) animController.disable();
-    },
     onEnd: async () => {
-      if (animController && animController.enable) animController.enable();
       const board = getCurrentBoard();
       if (!board) return;
-      const newOrder = Array.from(els.soundGrid.querySelectorAll('.sound-tile')).map(
-        (el) => el.dataset.file
-      );
+      const newOrder = Array.from(els.soundGrid.querySelectorAll('.sound-tile')).map((el) => el.dataset.file);
       const customOrder = { ...(state.config.customOrder || {}), [board.id]: newOrder };
       state.config.customOrder = customOrder;
-      updateKeyBadgesInDOM();
+      updateSoundKeyBadgesInDOM();
       await window.overlayAPI.saveConfig({ customOrder });
       showToast('Порядок звуков сохранён');
     }
   });
 }
 
-function renderGrid() {
+function renderSoundsGrid() {
   const sounds = getVisibleSounds();
-  const pinned = getPinnedSet();
+  const pinned = getPinnedSoundSet();
   els.soundGrid.innerHTML = '';
 
-  if (!sounds.length) {
-    els.emptyState.classList.remove('hidden');
-    return;
+  if (state.activeTab === 'sounds') {
+    els.emptyState.classList.toggle('hidden', sounds.length > 0);
+    if (!sounds.length) {
+      els.emptyTitle.textContent = 'Звуки не найдены';
+      els.emptySub.textContent = 'Попробуйте другой саундборд (Tab) или очистите поиск';
+    }
   }
-  els.emptyState.classList.add('hidden');
 
   const frag = document.createDocumentFragment();
   sounds.forEach((sound, idx) => {
@@ -328,14 +476,8 @@ function renderGrid() {
     if (idx < 9) {
       const badge = document.createElement('span');
       badge.className = 'key-badge';
-      badge.textContent = formatIndex(idx);
+      badge.textContent = String(idx + 1);
       tile.appendChild(badge);
-    }
-
-    if (isPinned) {
-      const pinEl = document.createElement('span');
-      pinEl.className = 'pin-badge';
-      tile.appendChild(pinEl);
     }
 
     const eq = document.createElement('span');
@@ -354,13 +496,13 @@ function renderGrid() {
       img.loading = 'lazy';
       img.decoding = 'async';
       img.onerror = () => {
-        iconWrap.textContent = getSoundInitials(sound.name);
+        iconWrap.textContent = getInitials(sound.name);
       };
       iconWrap.appendChild(img);
     } else if (sound.emoji) {
       iconWrap.textContent = sound.emoji;
     } else {
-      iconWrap.textContent = getSoundInitials(sound.name);
+      iconWrap.textContent = getInitials(sound.name);
       if (!isDemoMode() && state.connection.state === 'connected') {
         window.overlayAPI.requestBitmap(key);
       }
@@ -389,10 +531,126 @@ function renderGrid() {
   initSortable();
 }
 
+// Build & cache 260 voice DOM nodes once when voice list updates (0 flicker on search)
+function rebuildVoiceCache() {
+  voiceNodeCache.clear();
+  els.voiceGrid.innerHTML = '';
+
+  const voices = getActiveVoices();
+  const pinned = getPinnedVoiceSet();
+  const currId = state.status.currentVoice || 'nofx';
+  const frag = document.createDocumentFragment();
+
+  for (const v of voices) {
+    const tile = document.createElement('button');
+    tile.className = v.id === currId ? 'voice-tile is-active' : 'voice-tile';
+    tile.dataset.voiceId = v.id;
+    tile.title = `${v.name} — ПКМ закрепить на главный экран`;
+
+    if (pinned.has(v.id)) {
+      const dot = document.createElement('span');
+      dot.className = 'voice-pin-dot';
+      tile.appendChild(dot);
+    }
+
+    const av = document.createElement('div');
+    av.className = 'voice-avatar';
+    av.style.background = hashColor(v.name);
+    if (v.imageURL) {
+      const img = document.createElement('img');
+      img.src = v.imageURL;
+      img.alt = v.name;
+      img.loading = 'lazy';
+      img.decoding = 'async';
+      img.onerror = () => {
+        av.textContent = getInitials(v.name);
+      };
+      av.appendChild(img);
+    } else {
+      av.textContent = getInitials(v.name);
+    }
+
+    const label = document.createElement('div');
+    label.className = 'voice-name';
+    label.textContent = v.name;
+
+    tile.appendChild(av);
+    tile.appendChild(label);
+
+    tile.addEventListener('click', () => triggerVoice(v));
+    tile.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      togglePinVoice(v);
+    });
+
+    voiceNodeCache.set(v.id, tile);
+    frag.appendChild(tile);
+  }
+
+  els.voiceGrid.appendChild(frag);
+  applyVoiceFilterAndBadges();
+}
+
+function applyVoiceFilterAndBadges() {
+  const visible = getVisibleVoices();
+  const visibleSet = new Set(visible.map((v) => v.id));
+
+  let visibleIdx = 0;
+  for (const v of getActiveVoices()) {
+    const node = voiceNodeCache.get(v.id);
+    if (!node) continue;
+    const isVis = visibleSet.has(v.id);
+    node.classList.toggle('hidden', !isVis);
+
+    let badge = node.querySelector('.key-badge');
+    if (isVis && visibleIdx < 9) {
+      if (!badge) {
+        badge = document.createElement('span');
+        badge.className = 'key-badge';
+        node.prepend(badge);
+      }
+      badge.textContent = String(visibleIdx + 1);
+      visibleIdx += 1;
+    } else if (badge) {
+      badge.remove();
+    }
+  }
+
+  if (state.activeTab === 'voices') {
+    els.emptyState.classList.toggle('hidden', visible.length > 0);
+    if (!visible.length) {
+      els.emptyTitle.textContent = 'Голоса не найдены';
+      els.emptySub.textContent =
+        state.voiceFilter === 'pinned'
+          ? 'Нажмите ПКМ по любому голосу, чтобы закрепить его'
+          : 'Попробуйте другой фильтр (Tab) или очистите поиск';
+    }
+  }
+}
+
+function setActiveTab(tab) {
+  state.activeTab = tab;
+  const isSounds = tab === 'sounds';
+  els.tabSounds.classList.toggle('active', isSounds);
+  els.tabVoices.classList.toggle('active', !isSounds);
+  els.boardSelectorWrap.classList.toggle('hidden', !isSounds);
+  els.voiceFilters.classList.toggle('hidden', isSounds);
+  els.soundGrid.classList.toggle('hidden', !isSounds);
+  els.voiceGrid.classList.toggle('hidden', isSounds);
+  els.searchInput.placeholder = isSounds ? 'Поиск звуков...' : 'Поиск голосов...';
+
+  renderPinnedVoicesBar();
+  if (isSounds) {
+    renderSoundsGrid();
+  } else {
+    applyVoiceFilterAndBadges();
+  }
+}
+
 function triggerSound(sound, tileEl) {
   if (tileEl) {
     tileEl.classList.add('playing');
-    setTimeout(() => tileEl.classList.remove('playing'), 950);
+    setTimeout(() => tileEl.classList.remove('playing'), 900);
   }
   if (isDemoMode()) {
     showToast(`Демо: ${sound.name}`);
@@ -401,33 +659,42 @@ function triggerSound(sound, tileEl) {
   window.overlayAPI.playSound(sound.fileName || sound.id);
 }
 
-async function cycleBoard(delta) {
-  const boards = getActiveBoards();
-  if (boards.length < 2) return;
-  const current = getCurrentBoard();
-  const idx = boards.findIndex((b) => b.id === (current && current.id));
-  const nextIdx = (idx + delta + boards.length) % boards.length;
-  const next = boards[nextIdx];
-  state.config.selectedSoundboardId = next.id;
-  renderBoardSelect();
-  renderGrid();
-  await window.overlayAPI.saveConfig({ selectedSoundboardId: next.id });
+function triggerVoice(voice) {
+  const currId = state.status.currentVoice || 'nofx';
+  // Clicking already-active voice toggles back to Clean (nofx)
+  const targetId = voice.id === currId && voice.id !== 'nofx' ? 'nofx' : voice.id;
+  if (isDemoMode()) {
+    state.status.currentVoice = targetId;
+    state.status.voiceChanger = targetId !== 'nofx';
+    renderStatus();
+    showToast(targetId === 'nofx' ? 'Чистый голос' : `Голос: ${voice.name}`);
+    return;
+  }
+  window.overlayAPI.selectVoice(targetId);
+  showToast(targetId === 'nofx' ? 'Чистый голос' : `Голос: ${voice.name}`);
 }
 
-// Fluent Reveal 60fps cursor spotlight
-let rafId = null;
-els.soundGrid.addEventListener('mousemove', (e) => {
-  if (rafId) return;
-  rafId = requestAnimationFrame(() => {
-    rafId = null;
-    const tiles = els.soundGrid.querySelectorAll('.sound-tile');
-    for (const tile of tiles) {
-      const r = tile.getBoundingClientRect();
-      tile.style.setProperty('--mx', `${e.clientX - r.left}px`);
-      tile.style.setProperty('--my', `${e.clientY - r.top}px`);
-    }
-  });
-});
+async function cycleContext(delta) {
+  if (state.activeTab === 'sounds') {
+    const boards = getActiveBoards();
+    if (boards.length < 2) return;
+    const current = getCurrentBoard();
+    const idx = boards.findIndex((b) => b.id === (current && current.id));
+    const next = boards[(idx + delta + boards.length) % boards.length];
+    state.config.selectedSoundboardId = next.id;
+    renderBoardSelect();
+    renderSoundsGrid();
+    await window.overlayAPI.saveConfig({ selectedSoundboardId: next.id });
+  } else {
+    const order = ['all', 'favorites', 'pinned'];
+    const idx = order.indexOf(state.voiceFilter);
+    state.voiceFilter = order[(idx + delta + order.length) % order.length];
+    document.querySelectorAll('.vfilter-btn').forEach((b) => {
+      b.classList.toggle('active', b.dataset.vfilter === state.voiceFilter);
+    });
+    applyVoiceFilterAndBadges();
+  }
+}
 
 // Settings modal
 function syncSettingsChips() {
@@ -441,8 +708,7 @@ function syncSettingsChips() {
 
 function openSettings() {
   els.inputApiKey.value = state.config.apiKey || '';
-  const modeRadios = document.querySelectorAll('input[name="overlay-mode"]');
-  modeRadios.forEach((r) => {
+  document.querySelectorAll('input[name="overlay-mode"]').forEach((r) => {
     r.checked = r.value === (state.config.mode || 'fortnite');
   });
   state.draftHotkey = state.config.hotkey || 'Alt+X';
@@ -455,10 +721,12 @@ function openSettings() {
   els.btnRecordStopHotkey.textContent = state.draftStopHotkey;
   els.inputColumns.value = state.config.columns || 4;
   els.valColumns.textContent = els.inputColumns.value;
-  const opPct = Math.round((state.config.opacity || 0.94) * 100);
+  const opPct = Math.round((state.config.opacity || 0.95) * 100);
   els.inputOpacity.value = opPct;
   els.valOpacity.textContent = `${opPct}%`;
   els.inputAutoclose.checked = state.config.autoCloseOnPlay !== false;
+  els.inputLaunchWithVm.checked = Boolean(state.config.launchWithVoicemod);
+  els.inputCloseWithVm.checked = Boolean(state.config.closeWithVoicemod);
   state.recordingTarget = null;
   els.btnRecordHotkey.classList.remove('recording');
   els.btnRecordStopHotkey.classList.remove('recording');
@@ -491,24 +759,39 @@ function keyEventToAccelerator(e) {
 }
 
 // Event Listeners
+els.tabSounds.addEventListener('click', () => setActiveTab('sounds'));
+els.tabVoices.addEventListener('click', () => setActiveTab('voices'));
+
+document.querySelectorAll('.vfilter-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    state.voiceFilter = btn.dataset.vfilter;
+    document.querySelectorAll('.vfilter-btn').forEach((b) => {
+      b.classList.toggle('active', b === btn);
+    });
+    applyVoiceFilterAndBadges();
+  });
+});
+
 els.boardSelect.addEventListener('change', async () => {
   const id = els.boardSelect.value;
   state.config.selectedSoundboardId = id;
-  renderGrid();
+  renderSoundsGrid();
   await window.overlayAPI.saveConfig({ selectedSoundboardId: id });
 });
 
 els.searchInput.addEventListener('input', () => {
   state.search = els.searchInput.value;
   els.searchClear.classList.toggle('hidden', !state.search);
-  renderGrid();
+  if (state.activeTab === 'sounds') renderSoundsGrid();
+  else applyVoiceFilterAndBadges();
 });
 
 els.searchClear.addEventListener('click', () => {
   state.search = '';
   els.searchInput.value = '';
   els.searchClear.classList.add('hidden');
-  renderGrid();
+  if (state.activeTab === 'sounds') renderSoundsGrid();
+  else applyVoiceFilterAndBadges();
 });
 
 els.modeToggle.addEventListener('click', async () => {
@@ -524,7 +807,18 @@ els.btnRefresh.addEventListener('click', () => {
   void els.btnRefresh.offsetWidth;
   els.btnRefresh.classList.add('spinning');
   window.overlayAPI.refreshVoicemod();
-  showToast('Обновление саундбордов...');
+  showToast('Обновление данных Voicemod...');
+});
+
+els.activeVoicePill.addEventListener('click', () => {
+  if (isDemoMode()) {
+    state.status.currentVoice = 'nofx';
+    state.status.voiceChanger = false;
+    renderStatus();
+  } else {
+    window.overlayAPI.selectVoice('nofx');
+  }
+  showToast('Сброшено на чистый голос');
 });
 
 els.btnSettings.addEventListener('click', openSettings);
@@ -568,7 +862,6 @@ els.btnGetKey.addEventListener('click', () => {
   window.overlayAPI.openExternal('https://control-api.voicemod.net/');
 });
 
-// Live preview on sliders
 els.inputColumns.addEventListener('input', () => {
   els.valColumns.textContent = els.inputColumns.value;
   document.documentElement.style.setProperty('--cols', els.inputColumns.value);
@@ -604,24 +897,25 @@ els.btnSaveSettings.addEventListener('click', async () => {
     stopHotkey: state.draftStopHotkey,
     columns: Number(els.inputColumns.value),
     opacity: Number(els.inputOpacity.value) / 100,
-    autoCloseOnPlay: els.inputAutoclose.checked
+    autoCloseOnPlay: els.inputAutoclose.checked,
+    launchWithVoicemod: els.inputLaunchWithVm.checked,
+    closeWithVoicemod: els.inputCloseWithVm.checked
   };
   const res = await window.overlayAPI.saveConfig(patch);
   state.config = res.config;
   applyAppearance();
   renderBoardSelect();
-  renderGrid();
+  renderPinnedVoicesBar();
+  renderSoundsGrid();
+  rebuildVoiceCache();
   closeSettings(false);
-  if (!res.hotkeyResults.hotkeyOk) {
-    showToast('Не удалось назначить клавишу открытия');
-  } else {
-    showToast('Настройки сохранены');
-  }
+  if (!res.hotkeyResults.hotkeyOk) showToast('Не удалось назначить клавишу открытия');
+  else showToast('Настройки сохранены');
 });
 
 els.btnQuit.addEventListener('click', () => window.overlayAPI.quitApp());
 
-// Global keyboard shortcuts inside overlay
+// Keyboard-first navigation
 window.addEventListener('keydown', (e) => {
   if (state.recordingTarget) {
     e.preventDefault();
@@ -659,25 +953,35 @@ window.addEventListener('keydown', (e) => {
       els.searchInput.value = '';
       els.searchClear.classList.add('hidden');
       els.searchInput.blur();
-      renderGrid();
+      if (state.activeTab === 'sounds') renderSoundsGrid();
+      else applyVoiceFilterAndBadges();
     } else {
       window.overlayAPI.hideOverlay();
     }
     return;
   }
 
+  // Backquote (` / Ё) switches Sounds <-> Voices when not typing
+  if (e.code === 'Backquote' && document.activeElement !== els.searchInput && !e.ctrlKey && !e.altKey) {
+    e.preventDefault();
+    setActiveTab(state.activeTab === 'sounds' ? 'voices' : 'sounds');
+    return;
+  }
+
   if (e.key === 'Tab') {
     e.preventDefault();
-    cycleBoard(e.shiftKey ? -1 : 1);
+    cycleContext(e.shiftKey ? -1 : 1);
     return;
   }
 
   if (document.activeElement === els.searchInput) {
     if (e.key === 'Enter') {
-      const sounds = getVisibleSounds();
-      if (sounds.length) {
-        const firstTile = els.soundGrid.querySelector('.sound-tile');
-        triggerSound(sounds[0], firstTile);
+      if (state.activeTab === 'sounds') {
+        const sounds = getVisibleSounds();
+        if (sounds.length) triggerSound(sounds[0], els.soundGrid.querySelector('.sound-tile'));
+      } else {
+        const voices = getVisibleVoices();
+        if (voices.length) triggerVoice(voices[0]);
       }
     }
     return;
@@ -685,10 +989,12 @@ window.addEventListener('keydown', (e) => {
 
   if (e.key >= '1' && e.key <= '9' && !e.ctrlKey && !e.altKey && !e.metaKey) {
     const idx = Number(e.key) - 1;
-    const sounds = getVisibleSounds();
-    if (sounds[idx]) {
-      const tiles = els.soundGrid.querySelectorAll('.sound-tile');
-      triggerSound(sounds[idx], tiles[idx]);
+    if (state.activeTab === 'sounds') {
+      const sounds = getVisibleSounds();
+      if (sounds[idx]) triggerSound(sounds[idx], els.soundGrid.querySelectorAll('.sound-tile')[idx]);
+    } else {
+      const voices = getVisibleVoices();
+      if (voices[idx]) triggerVoice(voices[idx]);
     }
     return;
   }
@@ -714,15 +1020,25 @@ window.addEventListener('keydown', (e) => {
 // IPC Subscriptions
 window.overlayAPI.onConnection((conn) => {
   state.connection = conn;
-  renderConnection();
+  els.demoBanner.classList.toggle('hidden', !isDemoMode());
+  renderActiveVoiceFooter();
   renderBoardSelect();
-  renderGrid();
+  renderPinnedVoicesBar();
+  renderSoundsGrid();
+  rebuildVoiceCache();
 });
 
 window.overlayAPI.onSoundboards((boards) => {
   state.soundboards = boards || [];
   renderBoardSelect();
-  renderGrid();
+  renderSoundsGrid();
+});
+
+window.overlayAPI.onVoices((voices) => {
+  state.voices = voices || [];
+  rebuildVoiceCache();
+  renderPinnedVoicesBar();
+  renderActiveVoiceFooter();
 });
 
 window.overlayAPI.onBitmap(({ id, dataUrl }) => {
@@ -756,7 +1072,8 @@ window.overlayAPI.onOverlayOpened(() => {
   state.search = '';
   els.searchInput.value = '';
   els.searchClear.classList.add('hidden');
-  renderGrid();
+  if (state.activeTab === 'sounds') renderSoundsGrid();
+  else applyVoiceFilterAndBadges();
 });
 
 window.overlayAPI.onToast((msg) => showToast(msg));
@@ -767,11 +1084,13 @@ window.overlayAPI.onToast((msg) => showToast(msg));
   state.config = data.config || {};
   state.connection = data.connection || state.connection;
   state.soundboards = data.soundboards || [];
+  state.voices = data.voices || [];
   state.status = data.status || state.status;
 
   applyAppearance();
-  renderConnection();
   renderStatus();
   renderBoardSelect();
-  renderGrid();
+  renderPinnedVoicesBar();
+  renderSoundsGrid();
+  rebuildVoiceCache();
 })();

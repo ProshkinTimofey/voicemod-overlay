@@ -1,6 +1,6 @@
 {
   "name": "voicemod-soundboard-overlay",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "ProshkinTimofey",
   "license": "MIT",
   "description": "Custom Soundboard Overlay for Voicemod (Fortnite-style popup & Pinned HUD)",
@@ -32,11 +32,15 @@
       "target": [
         {
           "target": "nsis",
-          "arch": ["x64"]
+          "arch": [
+            "x64"
+          ]
         },
         {
           "target": "portable",
-          "arch": ["x64"]
+          "arch": [
+            "x64"
+          ]
         }
       ]
     },
@@ -45,6 +49,7 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
+      "runAfterFinish": true,
       "shortcutName": "Voicemod Overlay",
       "artifactName": "Voicemod-Overlay-Setup-${version}.${ext}"
     },
@@ -53,7 +58,6 @@
     }
   },
   "dependencies": {
-    "@formkit/auto-animate": "^0.11.0",
     "sortablejs": "^1.15.7",
     "ws": "^8.18.0"
   },

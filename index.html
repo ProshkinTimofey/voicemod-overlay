@@ -11,13 +11,27 @@
     <!-- Top Header / Drag Bar -->
     <header class="header">
       <div class="header-left">
-        <div class="vm-logo" title="Voicemod Soundboard Overlay">
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none">
+        <div class="vm-logo" title="Voicemod Overlay">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none">
             <path d="M2 14L6.5 6L11 17L15.5 8L19 14L22 10.5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
           </svg>
         </div>
-        <div class="board-selector-wrap no-drag">
-          <select id="board-select" class="board-select" title="Выбрать саундборд (Tab / Shift+Tab)"></select>
+
+        <!-- Segmented Control: Sounds | Voices -->
+        <div class="tab-switch no-drag" role="tablist">
+          <button id="tab-sounds" class="tab-btn active" role="tab" title="Саундборд (` / Ё)">Звуки</button>
+          <button id="tab-voices" class="tab-btn" role="tab" title="Голоса (` / Ё)">Голоса</button>
+        </div>
+
+        <!-- Context control: Soundboard dropdown OR Voice filter pills -->
+        <div id="board-selector-wrap" class="board-selector-wrap no-drag">
+          <select id="board-select" class="board-select" title="Выбрать саундборд (Tab)"></select>
+        </div>
+
+        <div id="voice-filters" class="voice-filters no-drag hidden">
+          <button class="vfilter-btn active" data-vfilter="all">Все</button>
+          <button class="vfilter-btn" data-vfilter="favorites">Избранные</button>
+          <button class="vfilter-btn" data-vfilter="pinned">Закреплённые</button>
         </div>
       </div>
 
@@ -39,7 +53,7 @@
           <span id="mode-label">Fortnite</span>
         </button>
 
-        <button id="btn-refresh" class="icon-btn" title="Обновить саундборды">
+        <button id="btn-refresh" class="icon-btn" title="Обновить из Voicemod">
           <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
             <path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/>
           </svg>
@@ -61,32 +75,41 @@
 
     <!-- Demo Mode Banner -->
     <div id="demo-banner" class="demo-banner hidden">
-      <span>Демо-режим: подключите API-ключ Voicemod, чтобы загрузить ваши саундборды.</span>
+      <span>Демо-режим: подключите API-ключ Voicemod, чтобы загрузить ваши саундборды и голоса.</span>
       <button id="btn-open-connect" class="btn-cyan-sm">Подключить</button>
     </div>
 
-    <!-- Soundboard Grid -->
+    <!-- Pinned Voices Strip (visible on Sounds tab when user pins favorite voices) -->
+    <div id="pinned-voices-bar" class="pinned-voices-bar hidden"></div>
+
+    <!-- Main Scroll Area -->
     <main class="grid-container">
       <div id="sound-grid" class="sound-grid"></div>
+      <div id="voice-grid" class="voice-grid hidden"></div>
       <div id="empty-state" class="empty-state hidden">
-        <svg class="empty-svg" viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+        <svg class="empty-svg" viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
           <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/>
         </svg>
-        <div class="empty-title">Звуки не найдены</div>
-        <div class="empty-sub">Попробуйте другой саундборд (Tab) или очистите поиск</div>
+        <div id="empty-title" class="empty-title">Ничего не найдено</div>
+        <div id="empty-sub" class="empty-sub">Попробуйте другой фильтр или очистите поиск</div>
       </div>
     </main>
 
     <!-- Footer Controls -->
     <footer class="footer">
       <div class="footer-left">
-        <span id="conn-dot" class="conn-dot demo"></span>
-        <span id="conn-text" class="conn-text">Демо-режим</span>
+        <span id="conn-dot" class="conn-dot demo" title="Статус подключения"></span>
+        <div id="active-voice-pill" class="active-voice-pill hidden" title="Нажмите, чтобы сбросить на чистый голос">
+          <img id="active-voice-img" class="active-voice-img hidden" alt="" />
+          <span id="active-voice-name" class="active-voice-name"></span>
+          <span class="active-voice-x">×</span>
+        </div>
+        <span id="conn-text" class="conn-text">Чистый голос</span>
       </div>
 
       <div class="footer-controls">
         <button id="btn-stop-all" class="ctrl-btn stop-btn" title="Остановить все звуки (0 / Backspace)">
-          <svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><rect x="5" y="5" width="14" height="14" rx="2.5"/></svg>
+          <svg viewBox="0 0 24 24" width="11" height="11" fill="currentColor"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>
           <span>Стоп</span>
         </button>
 
@@ -112,8 +135,8 @@
       <div class="footer-hints">
         <kbd id="hint-hotkey">Alt+X</kbd>
         <kbd>1–9</kbd>
+        <kbd>`</kbd>
         <kbd>Tab</kbd>
-        <kbd>Drag</kbd>
       </div>
     </footer>
 
@@ -168,18 +191,18 @@
 
           <section class="setting-group two-col">
             <div>
-              <label class="setting-label">Стиль карточек</label>
+              <label class="setting-label">Стиль карточек звуков</label>
               <div class="seg-row">
                 <button type="button" class="seg-btn" data-card-style="cover">Обложки</button>
                 <button type="button" class="seg-btn" data-card-style="classic">Классика</button>
               </div>
             </div>
             <div>
-              <label class="setting-label">Тема оформления</label>
+              <label class="setting-label">Акцент темы</label>
               <div class="theme-dots">
-                <button type="button" class="theme-chip" data-theme="obsidian" title="Steam Blue">Steam</button>
-                <button type="button" class="theme-chip" data-theme="amoled" title="Discord Blurple">Discord</button>
+                <button type="button" class="theme-chip" data-theme="obsidian" title="Linear Indigo">Linear</button>
                 <button type="button" class="theme-chip" data-theme="cyber" title="Voicemod Cyan">Cyan</button>
+                <button type="button" class="theme-chip" data-theme="amoled" title="Discord Blurple">Discord</button>
                 <button type="button" class="theme-chip" data-theme="frost" title="Monochrome">Mono</button>
               </div>
             </div>
@@ -203,7 +226,7 @@
             </div>
             <div>
               <label class="setting-label">Плотность фона: <strong id="val-opacity">94%</strong></label>
-              <input id="input-opacity" type="range" min="65" max="100" step="1" value="94" />
+              <input id="input-opacity" type="range" min="70" max="100" step="1" value="94" />
             </div>
           </section>
 
@@ -211,6 +234,14 @@
             <label class="checkbox-row">
               <input id="input-autoclose" type="checkbox" checked />
               <span>Автоматически скрывать оверлей после нажатия звука (в режиме Fortnite)</span>
+            </label>
+            <label class="checkbox-row">
+              <input id="input-launch-with-vm" type="checkbox" />
+              <span>Запускать оверлей автоматически при старте Voicemod</span>
+            </label>
+            <label class="checkbox-row">
+              <input id="input-close-with-vm" type="checkbox" />
+              <span>Закрывать оверлей при выходе из Voicemod (освобождает память)</span>
             </label>
           </section>
         </div>
@@ -230,6 +261,6 @@
   </div>
 
   <script src="./node_modules/sortablejs/Sortable.min.js"></script>
-  <script type="module" src="renderer.js"></script>
+  <script src="renderer.js"></script>
 </body>
 </html>

@@ -15,6 +15,7 @@ class VoicemodClient extends EventEmitter {
     this.portIndex = 0;
     this.reqCounter = 1;
     this.soundboards = [];
+    this.voices = [];
     this.bitmaps = new Map();
     this.pendingBitmaps = new Set();
     this.status = {
@@ -288,6 +289,30 @@ class VoicemodClient extends EventEmitter {
       return;
     }
 
+    if (actionType === 'getVoices') {
+      const list = obj.voices || (Array.isArray(obj) ? obj : null);
+      if (Array.isArray(list)) {
+        this.voices = list
+          .filter((v) => v && v.enabled !== false && v.id)
+          .map((v) => ({
+            id: v.id,
+            name: v.friendlyName || v.name || v.id,
+            imageURL: v.imageURL || '',
+            favorited: Boolean(v.favorited),
+            isCustom: Boolean(v.isCustom)
+          }))
+          .sort((a, b) => {
+            if (a.id === 'nofx') return -1;
+            if (b.id === 'nofx') return 1;
+            const favDiff = Number(b.favorited) - Number(a.favorited);
+            if (favDiff !== 0) return favDiff;
+            return a.name.localeCompare(b.name);
+          });
+        this.emit('voices', this.voices);
+      }
+      return;
+    }
+
     if (actionType === 'getCurrentVoice' || actionType === 'voiceLoadedEvent') {
       if (obj.voiceID) {
         this.status.currentVoice = obj.voiceID;
@@ -299,10 +324,19 @@ class VoicemodClient extends EventEmitter {
   refreshAll() {
     if (!this.registered) return;
     this.send('getAllSoundboard', {});
+    this.send('getVoices', {});
     this.send('getVoiceChangerStatus', {});
     this.send('getMuteMicStatus', {});
     this.send('getHearMyselfStatus', {});
     this.send('getCurrentVoice', {});
+  }
+
+  selectVoice(voiceID) {
+    if (!this.registered || !voiceID) return false;
+    this.send('loadVoice', { voiceID });
+    this.status.currentVoice = voiceID;
+    this.emit('status', { ...this.status });
+    return true;
   }
 
   requestBitmap(memeId) {

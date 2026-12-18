@@ -1,4 +1,5 @@
 const { app, BrowserWindow, globalShortcut, ipcMain, Tray, Menu, nativeImage, screen, shell } = require('electron');
+const { execFile, spawn } = require('child_process');
 const path = require('path');
 const fs = require('fs');
 const VoicemodClient = require('./voicemod-client');
@@ -19,11 +20,14 @@ const DEFAULT_CONFIG = {
   hotkey: 'Alt+X',
   stopHotkey: 'Alt+Shift+X',
   autoCloseOnPlay: true,
-  opacity: 0.94,
+  launchWithVoicemod: false,
+  closeWithVoicemod: false,
+  opacity: 0.91,
   theme: 'obsidian', // 'obsidian' | 'amoled' | 'cyber' | 'frost'
   cardStyle: 'cover', // 'cover' | 'classic'
   selectedSoundboardId: '',
   pinnedSounds: [],
+  pinnedVoices: [],
   customOrder: {},
   columns: 4,
   hudBounds: { width: 620, height: 420, x: null, y: null },
@@ -36,6 +40,99 @@ let tray = null;
 let vm = null;
 let isQuitting = false;
 let lastConnection = { state: 'demo', message: 'Демо-режим (введите API-ключ в настройках)' };
+let wasEverConnected = false;
+let closeCheckTimer = null;
+
+function getStartupVbsPath() {
+  const appData = process.env.APPDATA || app.getPath('appData');
+  return path.join(appData, 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Startup', 'VoicemodOverlayTrigger.vbs');
+}
+
+function getWatcherPs1Path() {
+  return path.join(app.getPath('userData'), 'voicemod-watcher.ps1');
+}
+
+function stopWatcherProcesses() {
+  if (process.platform !== 'win32') return;
+  const cmd = "Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\" | Where-Object { $_.CommandLine -like '*voicemod-watcher.ps1*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }";
+  spawn('powershell.exe', ['-NoProfile', '-WindowStyle', 'Hidden', '-Command', cmd], {
+    windowsHide: true,
+    stdio: 'ignore',
+    detached: true
+  }).unref();
+}
+
+function syncVoicemodWatcher(enabled) {
+  if (process.platform !== 'win32') return;
+  const vbsPath = getStartupVbsPath();
+  const ps1Path = getWatcherPs1Path();
+
+  if (!enabled) {
+    try {
+      if (fs.existsSync(vbsPath)) fs.unlinkSync(vbsPath);
+    } catch (_) {}
+    stopWatcherProcesses();
+    return;
+  }
+
+  const isPackaged = app.isPackaged;
+  const exePath = process.execPath;
+  const argList = isPackaged
+    ? "'--from-voicemod'"
+    : `'${app.getAppPath().replace(/'/g, "''")}', '--from-voicemod'`;
+  const exeEsc = exePath.replace(/'/g, "''");
+
+  const ps1Content = `$created = $false
+$mutex = New-Object System.Threading.Mutex($true, 'Local\\VoicemodOverlayWatcherMutex', [ref]$created)
+if (-not $created) { exit 0 }
+
+$wasVmRunning = [bool](Get-Process -Name 'Voicemod*' -ErrorAction SilentlyContinue)
+
+while ($true) {
+  Start-Sleep -Seconds 4
+  $vmProc = Get-Process -Name 'Voicemod*' -ErrorAction SilentlyContinue
+  $isVmRunning = [bool]$vmProc
+
+  if ($isVmRunning -and -not $wasVmRunning) {
+    $ovRunning = Get-Process -ErrorAction SilentlyContinue | Where-Object {
+      $_.Path -eq '${exeEsc}'
+    }
+    if (-not $ovRunning) {
+      Start-Process -FilePath '${exeEsc}' -ArgumentList @(${argList})
+    }
+  }
+  $wasVmRunning = $isVmRunning
+}
+`;
+
+  const vbsContent = `Set WshShell = CreateObject("WScript.Shell")
+WshShell.Run "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""${ps1Path}""", 0, False
+`;
+
+  try {
+    fs.writeFileSync(ps1Path, ps1Content, 'utf8');
+    fs.writeFileSync(vbsPath, vbsContent, 'utf8');
+    stopWatcherProcesses();
+    setTimeout(() => {
+      spawn('wscript.exe', [vbsPath], {
+        windowsHide: true,
+        stdio: 'ignore',
+        detached: true
+      }).unref();
+    }, 600);
+  } catch (_) {}
+}
+
+function checkVoicemodExitedAndQuit() {
+  if (process.platform !== 'win32' || !config.closeWithVoicemod || !wasEverConnected) return;
+  execFile('tasklist', ['/FI', 'IMAGENAME eq Voicemod.exe', '/NH'], { windowsHide: true }, (err, stdout) => {
+    if (err) return;
+    if (!stdout || !stdout.toLowerCase().includes('voicemod.exe')) {
+      isQuitting = true;
+      app.quit();
+    }
+  });
+}
 
 function loadConfig() {
   try {
@@ -159,8 +256,12 @@ function createWindow() {
       ? config.hudBounds
       : getCenteredBounds(config.fortniteBounds.width, config.fortniteBounds.height);
 
+  const launchedFromVoicemod = process.argv.includes('--from-voicemod');
+  const startVisible = !(launchedFromVoicemod && config.mode === 'fortnite');
+
   win = new BrowserWindow({
     ...initialBounds,
+    show: startVisible,
     minWidth: 380,
     minHeight: 260,
     frame: false,
@@ -282,6 +383,16 @@ function setupVoicemod() {
 
   vm.on('connection', (payload) => {
     lastConnection = payload;
+    if (payload.state === 'connected') {
+      wasEverConnected = true;
+      if (closeCheckTimer) {
+        clearTimeout(closeCheckTimer);
+        closeCheckTimer = null;
+      }
+    } else if ((payload.state === 'error' || payload.state === 'disconnected') && config.closeWithVoicemod && wasEverConnected) {
+      if (closeCheckTimer) clearTimeout(closeCheckTimer);
+      closeCheckTimer = setTimeout(() => checkVoicemodExitedAndQuit(), 5000);
+    }
     if (win && !win.isDestroyed()) {
       win.webContents.send('vm-connection', payload);
     }
@@ -290,6 +401,12 @@ function setupVoicemod() {
   vm.on('soundboards', (boards) => {
     if (win && !win.isDestroyed()) {
       win.webContents.send('vm-soundboards', boards);
+    }
+  });
+
+  vm.on('voices', (voices) => {
+    if (win && !win.isDestroyed()) {
+      win.webContents.send('vm-voices', voices);
     }
   });
 
@@ -313,7 +430,8 @@ function setupIPC() {
     config,
     connection: lastConnection,
     soundboards: vm ? vm.soundboards : [],
-    status: vm ? vm.status : { voiceChanger: false, muteMic: false, hearMyself: false }
+    voices: vm ? vm.voices : [],
+    status: vm ? vm.status : { voiceChanger: false, muteMic: false, hearMyself: false, currentVoice: 'nofx' }
   }));
 
   ipcMain.handle('save-config', (_e, patch) => {
@@ -321,6 +439,7 @@ function setupIPC() {
     const prevMode = config.mode;
     const prevHotkey = config.hotkey;
     const prevStopHotkey = config.stopHotkey;
+    const prevLaunchWithVm = config.launchWithVoicemod;
 
     config = { ...config, ...patch };
     saveConfig();
@@ -336,6 +455,10 @@ function setupIPC() {
 
     if (config.mode !== prevMode) {
       applyWindowMode(win && win.isVisible());
+    }
+
+    if (config.launchWithVoicemod !== prevLaunchWithVm) {
+      syncVoicemodWatcher(Boolean(config.launchWithVoicemod));
     }
 
     updateTrayMenu();
@@ -360,6 +483,15 @@ function setupIPC() {
 
   ipcMain.on('stop-all-sounds', () => {
     if (vm) vm.stopAllSounds();
+  });
+
+  ipcMain.on('select-voice', (_e, voiceID) => {
+    if (vm) vm.selectVoice(voiceID);
+    if (config.mode === 'fortnite' && config.autoCloseOnPlay && voiceID !== 'nofx' && win && !win.isDestroyed()) {
+      setTimeout(() => {
+        if (win && !win.isDestroyed()) win.hide();
+      }, 140);
+    }
   });
 
   ipcMain.on('toggle-voice-changer', () => vm && vm.toggleVoiceChanger());
@@ -400,6 +532,9 @@ if (!gotLock) {
 
   app.whenReady().then(() => {
     loadConfig();
+    if (config.launchWithVoicemod) {
+      syncVoicemodWatcher(true);
+    }
     setupIPC();
     createWindow();
     createTray();
